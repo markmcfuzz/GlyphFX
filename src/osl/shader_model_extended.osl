@@ -35,8 +35,14 @@
 //   [BACK ][LEFT ][FRONT][RIGHT]   row 1
 //   [DOWN ][     ][     ][     ]   row 2
 // Face: 0=BACK(+Y) 1=FRONT(-Y) 2=RIGHT(+X) 3=LEFT(-X) 4=UP(+Z) 5=DOWN(-Z)
+//
+// The image may also hold several crosses stacked vertically with no gap
+// (4 faces wide, 3N faces high), one per bitmap of the tag.  Cross number
+// "cube" starts at cube / N of the image height and is 1 / N high, so every V
+// computed inside one cross is divided by N.  A single cross is N = 1.
 
-point HaloCubeFaceUV(vector d, int face, float mx, float my, float uOff, float vOff)
+point HaloCubeFaceUV(vector d, int face, float mx, float my, float uOff, float vOff,
+                     int cube, int cubeCount)
 {
     float mag, uc, vc, bx, by;
     if      (face == 0) { mag =  d[1]; uc = -d[0]; vc = -d[2]; bx = 0.00; by = 1.0 / 3.0; }
@@ -49,17 +55,27 @@ point HaloCubeFaceUV(vector d, int face, float mx, float my, float uOff, float v
     float fu = clamp(uc / mag * 0.5 + 0.5, mx, 1.0 - mx);
     float fv = clamp(vc / mag * 0.5 + 0.5, my, 1.0 - my);
     // top-left origin, as texture() expects (same as the D3D atlas UV)
-    return point(bx + fu * 0.25 + uOff * 0.25, by + fv * (1.0 / 3.0) + vOff * (1.0 / 3.0), 0);
+    float vT = by + fv * (1.0 / 3.0) + vOff * (1.0 / 3.0);   // V inside one cross
+    return point(bx + fu * 0.25 + uOff * 0.25, (cube + vT) / cubeCount, 0);
 }
 
 // SampleHaloCECubeMap: blend the three axis faces with sharp per-axis weights.
-color SampleHaloCubeMap(string file, vector dir0, float blur, float uOff, float vOff)
+// index: which cross of a vertical stack; it wraps around like the game's
+// shader permutation (index % number of bitmaps).
+color SampleHaloCubeMap(string file, vector dir0, float blur, float uOff, float vOff,
+                        int index)
 {
     vector dir = normalize(dir0);
     int res[2] = { 256, 192 };
     gettextureinfo(file, "resolution", res);
+    // Number of stacked crosses, from the image's proportions (a cross is 4:3).
+    int cubeCount = (int)floor(res[1] / (res[0] * 0.75) + 0.5);
+    if (cubeCount < 1) cubeCount = 1;
+    int cube = index % cubeCount;
+    if (cube < 0) cube += cubeCount;
+    float faceH = res[1] / (3.0 * cubeCount);    // texels of one face in V
     float mx = max(0.5, pow(2.0, blur) * 0.5) / (res[0] * 0.25);
-    float my = max(0.5, pow(2.0, blur) * 0.5) / (res[1] / 3.0);
+    float my = max(0.5, pow(2.0, blur) * 0.5) / faceH;
 
     vector a = vector(abs(dir[0]), abs(dir[1]), abs(dir[2]));
     vector w = a * a; w = w * w; w = w * w; w = w * w;   // ^16
@@ -71,15 +87,17 @@ color SampleHaloCubeMap(string file, vector dir0, float blur, float uOff, float 
     int fZ = (dir[2] >= 0) ? 4 : 5;
     // ReflectionBlur is a mip level in the DirectX shader; OSL's "blur" is a
     // fraction of the texture, so a mip level is 2^level texels of a face.
-    float b = (blur > 0) ? (pow(2.0, blur) / (res[0] * 0.25)) : 0.0;
+    // In V the blur is measured on one cross and then scaled to the image.
+    float b  = (blur > 0) ? (pow(2.0, blur) / (res[0] * 0.25)) : 0.0;
+    float bt = (blur > 0) ? (pow(2.0, blur) / faceH / cubeCount) : 0.0;
 
     color r = 0;
-    if (w[0] > 0.01) { point t = HaloCubeFaceUV(dir, fX, mx, my, uOff, vOff);
-                       r += w[0] * (color)texture(file, t[0], t[1], "wrap", "clamp", "colorspace", "Raw", "blur", b); }
-    if (w[1] > 0.01) { point t = HaloCubeFaceUV(dir, fY, mx, my, uOff, vOff);
-                       r += w[1] * (color)texture(file, t[0], t[1], "wrap", "clamp", "colorspace", "Raw", "blur", b); }
-    if (w[2] > 0.01) { point t = HaloCubeFaceUV(dir, fZ, mx, my, uOff, vOff);
-                       r += w[2] * (color)texture(file, t[0], t[1], "wrap", "clamp", "colorspace", "Raw", "blur", b); }
+    if (w[0] > 0.01) { point t = HaloCubeFaceUV(dir, fX, mx, my, uOff, vOff, cube, cubeCount);
+                       r += w[0] * (color)texture(file, t[0], t[1], "wrap", "clamp", "colorspace", "Raw", "sblur", b, "tblur", bt); }
+    if (w[1] > 0.01) { point t = HaloCubeFaceUV(dir, fY, mx, my, uOff, vOff, cube, cubeCount);
+                       r += w[1] * (color)texture(file, t[0], t[1], "wrap", "clamp", "colorspace", "Raw", "sblur", b, "tblur", bt); }
+    if (w[2] > 0.01) { point t = HaloCubeFaceUV(dir, fZ, mx, my, uOff, vOff, cube, cubeCount);
+                       r += w[2] * (color)texture(file, t[0], t[1], "wrap", "clamp", "colorspace", "Raw", "sblur", b, "tblur", bt); }
     return r;
 }
 
@@ -351,6 +369,7 @@ shader shader_model_extended
     int    ReflectionMask = 0 [[ string widget = "null" ]],
     int    EnableReflectionCube = 1 [[ string label = "Enable Reflection Cube..........(only for 3ds Max)", string widget = "checkBox" ]],
     string ReflectionCubeTexture = "" [[ string label = "Reflection Cube Map", string widget = "filename" ]],
+    int    ReflectionCubeIndex = 0 [[ string label = "Reflection Cube Index (0 = first)", int min = 0, int connectable = 0 ]],
 
     // ---- Extended ----------------------------------------------------------
     int    EnableExtended = 1 [[ string label = "Enable Extended.....................(only for 3ds Max)", string widget = "checkBox" ]],
@@ -563,7 +582,8 @@ shader shader_model_extended
                                    reflVec[1] * cp - reflVec[2] * sp,
                                    reflVec[1] * sp + reflVec[2] * cp));
         reflection_map = SampleHaloCubeMap(ReflectionCubeTexture, reflVec,
-                                           ReflectionBlur, CubemapUOffset, CubemapVOffset);
+                                           ReflectionBlur, CubemapUOffset, CubemapVOffset,
+                                           ReflectionCubeIndex);
     }
 
     // ---- Diffuse light + self-illumination -----------------------------------

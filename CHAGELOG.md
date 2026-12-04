@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Shader Transparent Plasma:**
   - `Noise Map Scale` is labelled `Repeats per World Unit`, as the engine uses it.
-  - `Plate Slice Count` (was `Atlas Slice Count`) defaults to 0 = Auto: the slices are counted from the plate, so plates with any number of slices work without setting it.
+  - `Slice Count` (was `Atlas Slice Count`) is the noise bitmap's depth: 1 = single image, N = plate of N slices. The default, 0, tells them apart by the image's shape and counts a plate's slices.
 
 ### Fixed
 

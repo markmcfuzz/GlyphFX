@@ -13,11 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Shader Transparent Plasma:** `A Out`..`D Out` sliders in the Animation Preview group (the toolkit sets them).
+- **Shader Transparent Plasma:**
+  - `A Out`..`D Out` sliders in the Animation Preview group (the toolkit sets them).
+  - Debug modes 5 and 6 show the alpha of each noise map.
 
 ### Changed
 
-- **Shader Transparent Plasma:** `Noise Map Scale` is labelled `Repeats per World Unit`, as the engine uses it.
+- **Shader Transparent Plasma:**
+  - `Noise Map Scale` is labelled `Repeats per World Unit`, as the engine uses it.
+  - `Plate Slice Count` (was `Atlas Slice Count`) defaults to 0 = Auto: the slices are counted from the plate, so plates with any number of slices work without setting it.
 
 ### Fixed
 
@@ -26,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Intensity Source` and `Offset Source` now work: the brightness and the offset follow the chosen A-D Out (to the power of the exponent). Without a source the plasma is at full brightness and has no offset, as in game. With a source and its slider at 0 the plasma is invisible.
   - `Intensity Source` and `Offset Source` list `0 = None, 1-4 = A-D Out`, as in the tag (they were shifted by one).
   - `Offset Amount` is applied in world units (it was 100 times too small).
+  - Noise maps that are a single image (3D textures of depth 1, e.g. `plasma_clouds_256_a`) are sampled whole. They were cut into 32 strips as if they were a plate.
+  - No more seams where the noise repeats: plate slices now wrap with filtering, as in the engine, instead of being clamped at their edges.
 
 ## [1.0.0] - 2026-11-08
 

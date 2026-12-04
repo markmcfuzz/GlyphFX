@@ -19,14 +19,14 @@
 //   "primary noise map"        "Primary Noise Map"
 //   "secondary noise map"      "Secondary Noise Map"
 //
-// "Intensity/Offset Source" and "Tint Color Source" are Halo's Object
-// Function A/B/C/D references - scalars exported by scripts/devices on the
-// parent object at runtime.  There's no game object driving them in the Max
-// viewport, so they're exposed for schema fidelity only and don't affect
-// the shader.  If a real tag uses "Tint Color Source", bake its expected
-// external multiplier directly into the Perpendicular/Parallel Tint Color
-// values below (same workaround used for shader_transparent_generic's
-// per-stage color0 source).
+// "Intensity/Offset Source" read the object's A-D Out function values.  In
+// the viewport those are the A-D Out sliders under Animation Preview (the
+// toolkit sets them): Intensity Source scales the brightness by
+// A-D Out ^ Intensity Exponent, Offset Source pushes the surface out by
+// A-D Out ^ Offset Exponent * Offset Amount, as in the engine.  With a source
+// and its slider at 0 the plasma is invisible / not offset, as in game while
+// that function is 0.  "Tint Color Source" picks one of the object's runtime
+// colors, which the viewport has no equivalent for: not implemented.
 //
 // ── NOISE VOLUME ATLAS ───────────────────────────────────────────────────────
 // The two noise maps are Texture3D volumes in the original engine.  Halo CE's
@@ -118,22 +118,21 @@ float MaterialType
 
 // ----------------------------------------------------------------------------
 // Intensity - "Controls how bright the plasma is."
-// Not wired into the shader: no "intensity" register/constant appears
-// anywhere in the disassembled transparent_plasma_m.vsh / transparent_plasma.psh,
-// so there is nothing to reproduce even statically.  Kept for tag fidelity.
+// Source 0 = none = full brightness; 1-4 = A-D Out ^ Intensity Exponent,
+// multiplied into the brightness (C_BASE_MAP_XFORM_X/Y .w in the original).
 // ----------------------------------------------------------------------------
 int IntensitySource
 <
-    string UIName   = "Intensity Source  [0=A Out 1=B Out 2=C Out 3=D Out]  (not implemented in viewport)";
+    string UIName   = "Intensity Source  [0=None 1=A Out 2=B Out 3=C Out 4=D Out]";
     string UIGroup  = "Intensity";
     string UIWidget = "Spinner";
     int    UIOrder = 8;
-    float  UIMin = 0; float UIMax = 3; float UIStep = 1;
+    float  UIMin = 0; float UIMax = 4; float UIStep = 1;
 > = 0;
 
 float IntensityExponent
 <
-    string UIName   = "Intensity Exponent  (not implemented in viewport)";
+    string UIName   = "Intensity Exponent";
     string UIGroup  = "Intensity";
     string UIWidget = "slider";
     int    UIOrder = 9;
@@ -142,17 +141,17 @@ float IntensityExponent
 
 // ----------------------------------------------------------------------------
 // Offset - "Controls how far the plasma energy extends from the model geometry."
-// Offset Amount IS implemented (pushes the vertex along its normal, see .vsh).
-// Source/Exponent modulate that amount over time in-engine; not reproducible
-// without a time source, kept for tag fidelity only.
+// Source 0 = none = no offset at all, whatever Offset Amount is; 1-4 =
+// A-D Out ^ Offset Exponent * Offset Amount, pushing the surface along its
+// normal (see .vsh).  Under 0.0005 world units it is dropped.
 // ----------------------------------------------------------------------------
 int OffsetSource
 <
-    string UIName   = "Offset Source  [0=A Out 1=B Out 2=C Out 3=D Out]  (not implemented in viewport)";
+    string UIName   = "Offset Source  [0=None 1=A Out 2=B Out 3=C Out 4=D Out]";
     string UIGroup  = "Offset";
     string UIWidget = "Spinner";
     int    UIOrder = 10;
-    float  UIMin = 0; float UIMax = 3; float UIStep = 1;
+    float  UIMin = 0; float UIMax = 4; float UIStep = 1;
 > = 0;
 
 float OffsetAmount
@@ -166,7 +165,7 @@ float OffsetAmount
 
 float OffsetExponent
 <
-    string UIName   = "Offset Exponent  (not implemented in viewport)";
+    string UIName   = "Offset Exponent";
     string UIGroup  = "Offset";
     string UIWidget = "slider";
     int    UIOrder = 12;
@@ -260,7 +259,7 @@ float PrimaryAnimationDirectionK
 
 float PrimaryNoiseMapScale
 <
-    string UIName   = "Primary Noise Map Scale  (World Units per Repeat)";
+    string UIName   = "Primary Noise Map Scale  (Repeats per World Unit)";
     string UIGroup  = "Primary Noise Map";
     string UIWidget = "slider";
     int    UIOrder = 22;
@@ -353,7 +352,7 @@ float SecondaryAnimationDirectionK
 
 float SecondaryNoiseMapScale
 <
-    string UIName   = "Secondary Noise Map Scale  (World Units per Repeat)";
+    string UIName   = "Secondary Noise Map Scale  (Repeats per World Unit)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
     int    UIOrder = 32;
@@ -463,6 +462,44 @@ float AnimationLoopLength
     string UIWidget = "Spinner";
     int    UIOrder = 41;
     float  UIMin = 0; float UIMax = 1000000; float UIStep = 0.01;
+> = 0.0;
+
+// The object's A-D Out function values, for Intensity Source and Offset
+// Source.  They apply with Animation Preview off too.  0 = idle.
+float ObjectFunctionA
+<
+    string UIName   = "A Out  [0,1]  (preview of the object's function)";
+    string UIGroup  = "Animation Preview (Only for 3ds Max)";
+    string UIWidget = "slider";
+    int    UIOrder = 42;
+    float  UIMin = 0; float UIMax = 1; float UIStep = 0.01;
+> = 0.0;
+
+float ObjectFunctionB
+<
+    string UIName   = "B Out  [0,1]  (preview of the object's function)";
+    string UIGroup  = "Animation Preview (Only for 3ds Max)";
+    string UIWidget = "slider";
+    int    UIOrder = 43;
+    float  UIMin = 0; float UIMax = 1; float UIStep = 0.01;
+> = 0.0;
+
+float ObjectFunctionC
+<
+    string UIName   = "C Out  [0,1]  (preview of the object's function)";
+    string UIGroup  = "Animation Preview (Only for 3ds Max)";
+    string UIWidget = "slider";
+    int    UIOrder = 44;
+    float  UIMin = 0; float UIMax = 1; float UIStep = 0.01;
+> = 0.0;
+
+float ObjectFunctionD
+<
+    string UIName   = "D Out  [0,1]  (preview of the object's function)";
+    string UIGroup  = "Animation Preview (Only for 3ds Max)";
+    string UIWidget = "slider";
+    int    UIOrder = 45;
+    float  UIMin = 0; float UIMax = 1; float UIStep = 0.01;
 > = 0.0;
 
 #endif // GLYPHFX_TRANSPARENT_PLASMA_PARAMS_FXH

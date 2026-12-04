@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Shader Transparent Plasma:**
   - `A Out`..`D Out` sliders in the Animation Preview group (the toolkit sets them).
   - Debug modes 5 and 6 show the alpha of each noise map.
+  - Noise maps can be a **volume atlas**: the slices in a near-square grid, each with a 1-texel wrap gutter (`Atlas Columns`, `Atlas Slice Width`/`Height`). The 3ds Max viewport shrinks textures larger than its texture size limit; a long one-row plate then loses detail along its length only and the noise turns into horizontal streaks, while a square atlas only gets slightly softer. The toolkit builds the atlas from the bitmap tag.
 
 ### Changed
 

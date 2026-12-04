@@ -28,18 +28,16 @@
 // that function is 0.  "Tint Color Source" picks one of the object's runtime
 // colors, which the viewport has no equivalent for: not implemented.
 //
-// ── NOISE VOLUME ATLAS ───────────────────────────────────────────────────────
-// The two noise maps are Texture3D volumes in the original engine.  Halo CE's
-// own tools store 3D bitmaps as a 2D filmstrip instead: a single row of N
-// square slices separated by a solid-colour border of arbitrary width (see
-// shaders/resources/plasma shield noise.png for a real example: 32 slices of
-// 32x32, 3px dividers, 4px top/bottom margin - measured, not assumed).  Slice
-// resolution and count are conventionally powers of two (32x32, 64x64,
-// 128x128 ...) but the count itself varies per asset, so Slice Count / Border
-// Texels below are GlyphFX viewport parameters - NOT tag data - describing
-// the atlas layout so the pixel shader can reconstruct and trilinearly
-// sample a pseudo-volume from an ordinary 2D texture.  Tune them to whatever
-// noise map image you actually load.
+// ── NOISE MAPS ───────────────────────────────────────────────────────────────
+// The two noise maps are 3D textures in the engine.  In 3ds Max they are the
+// bitmap's source image, either a plate (a single row of N square Z slices
+// framed by key-coloured dividers, e.g. shaders/resources/plasma shield
+// noise.png: 32 slices of 32x32, 3px dividers, 4px top/bottom margin) or a
+// plain image (a 3D texture of depth 1).  The pixel shader tells them apart
+// by the plate's pure blue texel (0,0) and samples a plain image whole.
+// Slice Count / Border Texels below - GlyphFX viewport parameters, NOT tag
+// data - describe a plate's layout; a Slice Count of 0 (default) counts the
+// slices from the plate, which works for any count with these borders.
 // ----------------------------------------------------------------------------
 
 #ifndef GLYPHFX_TRANSPARENT_PLASMA_PARAMS_FXH
@@ -278,7 +276,7 @@ bool EnablePrimaryNoiseMap
 
 Texture2D PrimaryNoiseMapTexture
 <
-    string UIName       = "Primary Noise Map  (filmstrip atlas, see header comment)";
+    string UIName       = "Primary Noise Map  (plate or single image, see header comment)";
     string UIGroup      = "Primary Noise Map";
     string ResourceType = "2D";
     int    UIOrder = 24;
@@ -286,16 +284,16 @@ Texture2D PrimaryNoiseMapTexture
 
 int PrimaryNoiseSliceCount
 <
-    string UIName   = "Atlas Slice Count  (GlyphFX-only, not tag data)";
+    string UIName   = "Plate Slice Count  (0 = Auto. GlyphFX-only, not tag data)";
     string UIGroup  = "Primary Noise Map";
     string UIWidget = "Spinner";
     int    UIOrder = 25;
-    float  UIMin = 1; float UIMax = 256; float UIStep = 1;
-> = 32;
+    float  UIMin = 0; float UIMax = 256; float UIStep = 1;
+> = 0;
 
 float PrimaryNoiseBorderTexelsH
 <
-    string UIName   = "Atlas Border Texels - Horizontal  (GlyphFX-only, not tag data)";
+    string UIName   = "Plate Border Texels - Horizontal  (GlyphFX-only, not tag data)";
     string UIGroup  = "Primary Noise Map";
     string UIWidget = "slider";
     int    UIOrder = 26;
@@ -304,7 +302,7 @@ float PrimaryNoiseBorderTexelsH
 
 float PrimaryNoiseBorderTexelsV
 <
-    string UIName   = "Atlas Border Texels - Vertical  (GlyphFX-only, not tag data)";
+    string UIName   = "Plate Border Texels - Vertical  (GlyphFX-only, not tag data)";
     string UIGroup  = "Primary Noise Map";
     string UIWidget = "slider";
     int    UIOrder = 27;
@@ -371,7 +369,7 @@ bool EnableSecondaryNoiseMap
 
 Texture2D SecondaryNoiseMapTexture
 <
-    string UIName       = "Secondary Noise Map  (filmstrip atlas, see header comment)";
+    string UIName       = "Secondary Noise Map  (plate or single image, see header comment)";
     string UIGroup      = "Secondary Noise Map";
     string ResourceType = "2D";
     int    UIOrder = 34;
@@ -379,17 +377,17 @@ Texture2D SecondaryNoiseMapTexture
 
 int SecondaryNoiseSliceCount
 <
-    string UIName   = "Atlas Slice Count  (GlyphFX-only, not tag data)";
+    string UIName   = "Plate Slice Count  (0 = Auto. GlyphFX-only, not tag data)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "Spinner";
     int    UIOrder = 35;
-    float  UIMin = 1; float UIMax = 256; float UIStep = 1;
-> = 32;
+    float  UIMin = 0; float UIMax = 256; float UIStep = 1;
+> = 0;
 
 //#if SHOW_TAG_FIELDS
 float SecondaryNoiseBorderTexelsH
 <
-    string UIName   = "Atlas Border Texels - Horizontal  (GlyphFX-only, not tag data)";
+    string UIName   = "Plate Border Texels - Horizontal  (GlyphFX-only, not tag data)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
     int    UIOrder = 36;
@@ -398,7 +396,7 @@ float SecondaryNoiseBorderTexelsH
 
 float SecondaryNoiseBorderTexelsV
 <
-    string UIName   = "Atlas Border Texels - Vertical  (GlyphFX-only, not tag data)";
+    string UIName   = "Plate Border Texels - Vertical  (GlyphFX-only, not tag data)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
     int    UIOrder = 37;
@@ -413,14 +411,16 @@ float SecondaryNoiseBorderTexelsV
 //  2 = secondary noise map raw
 //  3 = plasma mask (raw, before tint)
 //  4 = view-angle tint (Diff.rgb)
+//  5 = primary noise map alpha
+//  6 = secondary noise map alpha
 // ----------------------------------------------------------------------------
 int DebugMode
 <
-    string UIName   = "Debug Mode  [0=Normal 1=Noise A 2=Noise B 3=Plasma Mask 4=View Tint]";
+    string UIName   = "Debug Mode  [0=Normal 1=Noise A 2=Noise B 3=Plasma Mask 4=View Tint 5=Noise A Alpha 6=Noise B Alpha]";
     string UIGroup  = "Debug Parameters";
     string UIWidget = "Spinner";
     int    UIOrder = 38;
-    float  UIMin = 0; float UIMax = 4; float UIStep = 1;
+    float  UIMin = 0; float UIMax = 6; float UIStep = 1;
 > = 0;
 
 

@@ -4,70 +4,100 @@
 // Pixel shader for shader_transparent_plasma.
 // Ported from shaders/fx/transparent_plasma.psh.
 //
-// ── NOISE VOLUME ATLAS ───────────────────────────────────────────────────────
-// The original samples two Texture3D noise volumes.  Halo CE's own tools
-// store 3D bitmaps as a 2D filmstrip instead - a single row of N square
-// slices separated by a solid-colour border of arbitrary width (see
-// shaders/resources/plasma shield noise.png).  SampleNoiseVolumeAtlas() below
-// reconstructs a pseudo-volume from that filmstrip and trilinearly samples it.
+// ── NOISE MAPS ───────────────────────────────────────────────────────────────
+// The engine binds both noise maps as 3D textures (rasterizer_set_texture with
+// type 3D; a bitmap of another type is replaced by the engine's default 3D
+// texture) and samples them with WRAP on U, V and W and linear filtering
+// (rasterizer_xbox_plasma_energy.c).  3ds Max only has the bitmap's source
+// image, which is one of two things:
+//   - a plate: Halo's 3D texture source, a single row of N square Z slices,
+//     each framed by key-coloured dividers (blue 0,0,255 background, magenta
+//     sequence line; see shaders/resources/plasma shield noise.png: 32 slices
+//     of 32x32, 3px dividers before every slice and after the last, 4px
+//     top/bottom margin).  Recognised by its pure blue texel (0,0).
+//   - a plain image: a 3D texture of depth 1 (e.g. plasma_clouds_256_a), the
+//     whole image is the one slice.
+// SampleNoiseVolume() below rebuilds the volume from either.
 // ----------------------------------------------------------------------------
 
 
-// Reconstructs one Z-trilinear-filtered sample of a 3D noise volume stored as
-// a horizontal filmstrip atlas: sliceCount square cells, each preceded by a
-// borderH-wide solid-colour divider, PLUS one closing divider of the same
-// width after the very last cell (N+1 dividers framing N content cells -
-// matches a real measured asset: 3px dividers before every cell including
-// the first, and one extra 3px divider at the far right edge).  That means
-// the true per-cell period is (texW - borderH) / sliceCount, NOT
-// texW / sliceCount - using the latter silently drops the closing divider's
-// width, understating the period, so cropping only ever moves the LEFT edge
-// of a cell (borderH is added there) while the RIGHT edge drifts back into
-// the following divider more and more as the slice index grows.  Vertically
-// there's no repeated cell (a single row, top+bottom margin only), so
-// borderV needs no equivalent correction.
-//
-// The sampled UV is also inset a bit on every edge so bilinear filtering
-// never blends in the neighbouring divider pixel.  This function always
-// samples mip 0 explicitly (no mipmap chain makes sense for a reconstructed
-// atlas - a coarser mip of the whole filmstrip would blend neighbouring
-// slices together), so there's no anisotropic/mip minification at grazing
-// view angles or on tightly curved geometry; a faint hint of the divider can
-// still show there. NOISE_ATLAS_INSET_TEXELS trades a little edge content
-// for a larger safety margin against that - raise it further if needed.
-#define NOISE_ATLAS_INSET_TEXELS 1.0
-
-float4 SampleNoiseVolumeAtlas(Texture2D tex, SamplerState smp, float3 uvw,
-                               int sliceCount, float borderH, float borderV)
+// A plate: Halo keys a plate's background in pure blue, and its texel (0,0)
+// is always that key.  A noise image is never exactly pure blue there.
+bool IsNoisePlate(Texture2D tex)
 {
+    float3 k = tex.Load(int3(0, 0, 0)).rgb;
+    return k.b > 0.99 && k.r < 0.01 && k.g < 0.01;
+}
+
+// Bilinear sample of one plate cell (cellSize texels at cellOrigin), wrapping
+// at the cell's edges like the engine's WRAP addressing: the four texels are
+// read with Load(), so a divider texel is never blended in and a repeat of
+// the noise has no seam.  uv in [0, 1).
+float4 SampleCellWrapped(Texture2D tex, float2 uv, int2 cellOrigin, int2 cellSize)
+{
+    float2 p  = uv * cellSize - 0.5;
+    int2   i0 = (int2)floor(p);
+    float2 f  = p - i0;
+    int2   a  = i0 < 0 ? cellSize - 1 : i0;              // i0 is -1 at most below
+    int2   b  = i0 + 1 >= cellSize ? (int2)0 : i0 + 1;   // and cellSize - 1 at most above
+
+    float4 t00 = tex.Load(int3(cellOrigin + int2(a.x, a.y), 0));
+    float4 t10 = tex.Load(int3(cellOrigin + int2(b.x, a.y), 0));
+    float4 t01 = tex.Load(int3(cellOrigin + int2(a.x, b.y), 0));
+    float4 t11 = tex.Load(int3(cellOrigin + int2(b.x, b.y), 0));
+    return lerp(lerp(t00, t10, f.x), lerp(t01, t11, f.x), f.y);
+}
+
+// One sample of a noise volume at uvw (wraps every 1 on each axis).
+//   plain image: sampled whole, with the wrap sampler (and its mips);
+//   plate:       sliceCount square cells (0 = as many as fit: the slices are
+//                square, so their size is the plate's height minus both
+//                vertical margins), each preceded by a borderH-wide divider,
+//                plus one after the last; trilinear between the two nearest
+//                Z slices, wrapping from the last slice back to the first.
+// If the texture size doesn't arrive (GetDimensions is not always reliable in
+// Max) the image is sampled whole.
+float4 SampleNoiseVolume(Texture2D tex, SamplerState smp, float3 uvw,
+                         int sliceCount, float borderH, float borderV)
+{
+    // Derivatives before any branch, for the plain image's mip selection.
+    float2 dx = ddx(uvw.xy);
+    float2 dy = ddy(uvw.xy);
+
     float texW, texH;
     tex.GetDimensions(texW, texH);
 
-    float cellW    = (texW - borderH) / max(sliceCount, 1);
-    float contentW = max(cellW - borderH, 1.0);
-    float contentH = max(texH - borderV * 2.0, 1.0);
+    float4 result;
+    [branch] if (texW <= 0.0 || texH <= 0.0 || !IsNoisePlate(tex))
+    {
+        result = tex.SampleGrad(smp, uvw.xy, dx, dy);
+    }
+    else
+    {
+        int bH = (int)round(borderH);
+        int bV = (int)round(borderV);
+        int contentH = max((int)texH - 2 * bV, 1);
+        int n = sliceCount > 0
+              ? sliceCount
+              : max((int)round((texW - bH) / (float)(contentH + bH)), 1);
+        int period   = max((int)((texW - bH) / n), 1);   // whole texels
+        int contentW = max(period - bH, 1);
+        int2 cellSize = int2(contentW, contentH);
 
-    // Wrap U/V and the slice coordinate - the volume tiles seamlessly.
-    float2 uvRaw  = frac(uvw.xy);
-    float2 inset  = NOISE_ATLAS_INSET_TEXELS / float2(contentW, contentH);
-    float2 uv     = clamp(uvRaw, inset, 1.0 - inset);
-    float  w      = frac(uvw.z) * sliceCount;
+        float2 uv = frac(uvw.xy);
 
-    // Trilinear blend between the two nearest Z slices (centred sampling).
-    float zf = w - 0.5;
-    int   z0i = (int)floor(zf);
-    float zt = zf - z0i;
-    z0i = z0i % sliceCount;
-    if (z0i < 0) z0i += sliceCount;
-    uint z0 = (uint)z0i;
-    uint z1 = (z0 + 1) % (uint)sliceCount;
+        // Trilinear blend between the two nearest Z slices (centred sampling).
+        float zf  = frac(uvw.z) * n - 0.5;
+        int   z0  = (int)floor(zf);
+        float zt  = zf - z0;
+        if (z0 < 0) z0 = n - 1;                    // zf is -0.5 at least
+        int   z1  = z0 + 1 >= n ? 0 : z0 + 1;
 
-    float2 pxA = float2(z0 * cellW + borderH + uv.x * contentW, borderV + uv.y * contentH);
-    float2 pxB = float2(z1 * cellW + borderH + uv.x * contentW, borderV + uv.y * contentH);
-
-    float4 a = tex.SampleLevel(smp, pxA / float2(texW, texH), 0);
-    float4 b = tex.SampleLevel(smp, pxB / float2(texW, texH), 0);
-    return lerp(a, b, zt);
+        float4 a = SampleCellWrapped(tex, uv, int2(z0 * period + bH, bV), cellSize);
+        float4 b = SampleCellWrapped(tex, uv, int2(z1 * period + bH, bV), cellSize);
+        result = lerp(a, b, zt);
+    }
+    return result;
 }
 
 GxBlendOutput PS_Main(TP_PS_INPUT i)
@@ -75,10 +105,10 @@ GxBlendOutput PS_Main(TP_PS_INPUT i)
     // EnablePrimaryNoiseMap/EnableSecondaryNoiseMap simulate an unassigned
     // texture (0.5/0.5/0.5/0.5 is neutral for the +-0.5 threshold math below).
     float4 t0 = EnablePrimaryNoiseMap
-        ? SampleNoiseVolumeAtlas(PrimaryNoiseMapTexture, smpClamp, i.T0, PrimaryNoiseSliceCount, PrimaryNoiseBorderTexelsH, PrimaryNoiseBorderTexelsV)
+        ? SampleNoiseVolume(PrimaryNoiseMapTexture, smpWrap, i.T0, PrimaryNoiseSliceCount, PrimaryNoiseBorderTexelsH, PrimaryNoiseBorderTexelsV)
         : float4(0.5, 0.5, 0.5, 0.5);
     float4 t1 = EnableSecondaryNoiseMap
-        ? SampleNoiseVolumeAtlas(SecondaryNoiseMapTexture, smpClamp, i.T1, SecondaryNoiseSliceCount, SecondaryNoiseBorderTexelsH, SecondaryNoiseBorderTexelsV)
+        ? SampleNoiseVolume(SecondaryNoiseMapTexture, smpWrap, i.T1, SecondaryNoiseSliceCount, SecondaryNoiseBorderTexelsH, SecondaryNoiseBorderTexelsV)
         : float4(0.5, 0.5, 0.5, 0.5);
 
     // ------------------------------------------------------------------------
@@ -109,6 +139,8 @@ GxBlendOutput PS_Main(TP_PS_INPUT i)
     else if (DebugMode == 2) return BlendOpaque(t1.rgb);
     else if (DebugMode == 3) return BlendOpaque((float3)plasma);
     else if (DebugMode == 4) return BlendOpaque(i.D0.rgb);
+    else if (DebugMode == 5) return BlendOpaque((float3)t0.a);
+    else if (DebugMode == 6) return BlendOpaque((float3)t1.a);
 
     // The engine draws plasma additively (SRCALPHA/ONE, both sides, no depth
     // write - rasterizer_xbox_plasma_energy.c): background + color * alpha.

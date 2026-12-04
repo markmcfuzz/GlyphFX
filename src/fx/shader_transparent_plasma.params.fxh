@@ -33,11 +33,11 @@
 // bitmap's source image, either a plate (a single row of N square Z slices
 // framed by key-coloured dividers, e.g. shaders/resources/plasma shield
 // noise.png: 32 slices of 32x32, 3px dividers, 4px top/bottom margin) or a
-// plain image (a 3D texture of depth 1).  The pixel shader tells them apart
-// by the plate's pure blue texel (0,0) and samples a plain image whole.
-// Slice Count / Border Texels below - GlyphFX viewport parameters, NOT tag
-// data - describe a plate's layout; a Slice Count of 0 (default) counts the
-// slices from the plate, which works for any count with these borders.
+// plain image (a 3D texture of depth 1), sampled whole.  Slice Count is the
+// bitmap's depth: 1 = plain image, N = plate of N slices; 0 (default) =
+// guess from the image's shape (a plate is at least twice as wide as tall)
+// and count the slices from it.  Border Texels describe a plate's dividers.
+// These are GlyphFX viewport parameters, NOT shader tag data.
 // ----------------------------------------------------------------------------
 
 #ifndef GLYPHFX_TRANSPARENT_PLASMA_PARAMS_FXH
@@ -284,7 +284,7 @@ Texture2D PrimaryNoiseMapTexture
 
 int PrimaryNoiseSliceCount
 <
-    string UIName   = "Plate Slice Count  (0 = Auto. GlyphFX-only, not tag data)";
+    string UIName   = "Slice Count  (bitmap depth: 1 = Single Image, N = Plate, 0 = Auto)";
     string UIGroup  = "Primary Noise Map";
     string UIWidget = "Spinner";
     int    UIOrder = 25;
@@ -377,7 +377,7 @@ Texture2D SecondaryNoiseMapTexture
 
 int SecondaryNoiseSliceCount
 <
-    string UIName   = "Plate Slice Count  (0 = Auto. GlyphFX-only, not tag data)";
+    string UIName   = "Slice Count  (bitmap depth: 1 = Single Image, N = Plate, 0 = Auto)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "Spinner";
     int    UIOrder = 35;

@@ -11,50 +11,54 @@
 // (rasterizer_xbox_plasma_energy.c).  3ds Max only has the bitmap's source
 // image, which is one of two things:
 //   - a plate: Halo's 3D texture source, a single row of N square Z slices,
-//     each framed by key-coloured dividers (blue 0,0,255 background, magenta
-//     sequence line; see shaders/resources/plasma shield noise.png: 32 slices
-//     of 32x32, 3px dividers before every slice and after the last, 4px
-//     top/bottom margin).  Recognised by its pure blue texel (0,0).
+//     each framed by key-coloured dividers (see shaders/resources/plasma
+//     shield noise.png: 32 slices of 32x32, 3px dividers before every slice
+//     and after the last, 4px top/bottom margin);
 //   - a plain image: a 3D texture of depth 1 (e.g. plasma_clouds_256_a), the
 //     whole image is the one slice.
+// Slice Count says which (the bitmap's depth: 1 = plain image, N = plate of
+// N slices).  At 0 the shader guesses from the shape: a plate of square
+// slices is at least twice as wide as it is tall, a plain noise image is not.
+// The shape, not the key colours: the dividers' alpha is 0 in the source
+// plates, so the viewport texture may not keep their colour, and the viewport
+// may resize the image.
 // SampleNoiseVolume() below rebuilds the volume from either.
 // ----------------------------------------------------------------------------
 
 
-// A plate: Halo keys a plate's background in pure blue, and its texel (0,0)
-// is always that key.  A noise image is never exactly pure blue there.
-bool IsNoisePlate(Texture2D tex)
+// Bilinear sample of one plate cell, wrapping at the cell's edges like the
+// engine's WRAP addressing: each of the four texels is read at its centre, so
+// a divider texel is never blended in and a repeat of the noise has no seam.
+//   cellOrigin, cellSize: the cell in texture texels (fractional if the
+//                         viewport resized the plate);
+//   cellTexels:           the cell's texel count (cellSize, rounded).
+float4 SampleCellWrapped(Texture2D tex, SamplerState smpTap, float2 texSize,
+                         float2 uv, float2 cellOrigin, float2 cellSize, int2 cellTexels)
 {
-    float3 k = tex.Load(int3(0, 0, 0)).rgb;
-    return k.b > 0.99 && k.r < 0.01 && k.g < 0.01;
-}
-
-// Bilinear sample of one plate cell (cellSize texels at cellOrigin), wrapping
-// at the cell's edges like the engine's WRAP addressing: the four texels are
-// read with Load(), so a divider texel is never blended in and a repeat of
-// the noise has no seam.  uv in [0, 1).
-float4 SampleCellWrapped(Texture2D tex, float2 uv, int2 cellOrigin, int2 cellSize)
-{
-    float2 p  = uv * cellSize - 0.5;
+    float2 p  = uv * cellTexels - 0.5;
     int2   i0 = (int2)floor(p);
     float2 f  = p - i0;
-    int2   a  = i0 < 0 ? cellSize - 1 : i0;              // i0 is -1 at most below
-    int2   b  = i0 + 1 >= cellSize ? (int2)0 : i0 + 1;   // and cellSize - 1 at most above
+    int2   a  = i0 < 0 ? cellTexels - 1 : i0;               // i0 is -1 at most below
+    int2   b  = i0 + 1 >= cellTexels ? (int2)0 : i0 + 1;    // and cellTexels - 1 at most above
 
-    float4 t00 = tex.Load(int3(cellOrigin + int2(a.x, a.y), 0));
-    float4 t10 = tex.Load(int3(cellOrigin + int2(b.x, a.y), 0));
-    float4 t01 = tex.Load(int3(cellOrigin + int2(a.x, b.y), 0));
-    float4 t11 = tex.Load(int3(cellOrigin + int2(b.x, b.y), 0));
+    float2 step = cellSize / cellTexels;
+    float2 ua = (cellOrigin + (a + 0.5) * step) / texSize;
+    float2 ub = (cellOrigin + (b + 0.5) * step) / texSize;
+
+    float4 t00 = tex.SampleLevel(smpTap, float2(ua.x, ua.y), 0);
+    float4 t10 = tex.SampleLevel(smpTap, float2(ub.x, ua.y), 0);
+    float4 t01 = tex.SampleLevel(smpTap, float2(ua.x, ub.y), 0);
+    float4 t11 = tex.SampleLevel(smpTap, float2(ub.x, ub.y), 0);
     return lerp(lerp(t00, t10, f.x), lerp(t01, t11, f.x), f.y);
 }
 
 // One sample of a noise volume at uvw (wraps every 1 on each axis).
 //   plain image: sampled whole, with the wrap sampler (and its mips);
-//   plate:       sliceCount square cells (0 = as many as fit: the slices are
-//                square, so their size is the plate's height minus both
-//                vertical margins), each preceded by a borderH-wide divider,
-//                plus one after the last; trilinear between the two nearest
-//                Z slices, wrapping from the last slice back to the first.
+//   plate:       n square cells, each preceded by a borderH-wide divider,
+//                plus one after the last; with Slice Count 0, as many as fit
+//                (a slice's size is the plate's height minus both vertical
+//                margins).  Trilinear between the two nearest Z slices,
+//                wrapping from the last slice back to the first.
 // If the texture size doesn't arrive (GetDimensions is not always reliable in
 // Max) the image is sampled whole.
 float4 SampleNoiseVolume(Texture2D tex, SamplerState smp, float3 uvw,
@@ -66,23 +70,24 @@ float4 SampleNoiseVolume(Texture2D tex, SamplerState smp, float3 uvw,
 
     float texW, texH;
     tex.GetDimensions(texW, texH);
+    bool plate = sliceCount > 1 || (sliceCount <= 0 && texW >= 2.0 * texH);
 
     float4 result;
-    [branch] if (texW <= 0.0 || texH <= 0.0 || !IsNoisePlate(tex))
+    [branch] if (texW <= 0.0 || texH <= 0.0 || !plate)
     {
         result = tex.SampleGrad(smp, uvw.xy, dx, dy);
     }
     else
     {
-        int bH = (int)round(borderH);
-        int bV = (int)round(borderV);
-        int contentH = max((int)texH - 2 * bV, 1);
-        int n = sliceCount > 0
-              ? sliceCount
-              : max((int)round((texW - bH) / (float)(contentH + bH)), 1);
-        int period   = max((int)((texW - bH) / n), 1);   // whole texels
-        int contentW = max(period - bH, 1);
-        int2 cellSize = int2(contentW, contentH);
+        float contentH = max(texH - 2.0 * borderV, 1.0);
+        int   n        = sliceCount > 1
+                       ? sliceCount
+                       : max((int)round((texW - borderH) / (contentH + borderH)), 1);
+        float period   = (texW - borderH) / n;
+        float contentW = max(period - borderH, 1.0);
+        float2 cellSize   = float2(contentW, contentH);
+        int2   cellTexels = max((int2)round(cellSize), 1);
+        float2 texSize    = float2(texW, texH);
 
         float2 uv = frac(uvw.xy);
 
@@ -93,8 +98,10 @@ float4 SampleNoiseVolume(Texture2D tex, SamplerState smp, float3 uvw,
         if (z0 < 0) z0 = n - 1;                    // zf is -0.5 at least
         int   z1  = z0 + 1 >= n ? 0 : z0 + 1;
 
-        float4 a = SampleCellWrapped(tex, uv, int2(z0 * period + bH, bV), cellSize);
-        float4 b = SampleCellWrapped(tex, uv, int2(z1 * period + bH, bV), cellSize);
+        float4 a = SampleCellWrapped(tex, smpClamp, texSize, uv,
+                                     float2(z0 * period + borderH, borderV), cellSize, cellTexels);
+        float4 b = SampleCellWrapped(tex, smpClamp, texSize, uv,
+                                     float2(z1 * period + borderH, borderV), cellSize, cellTexels);
         result = lerp(a, b, zt);
     }
     return result;

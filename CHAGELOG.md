@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Documentation of all developed shaders and parameters. Detailed 3ds max setup and usage instructions for each shader.
 
+## [1.0.1] - 2026-12-03
+
+### Added
+
+- **Shader Transparent Plasma:** `A Out`..`D Out` sliders in the Animation Preview group (the toolkit sets them).
+
+### Changed
+
+- **Shader Transparent Plasma:** `Noise Map Scale` is labelled `Repeats per World Unit`, as the engine uses it.
+
+### Fixed
+
+- **Shader Transparent Plasma:**
+  - The noise is no longer far too fine: it follows the model at the game's size (model position in world units × scale, as in the engine), so the lightning looks as in game.
+  - `Intensity Source` and `Offset Source` now work: the brightness and the offset follow the chosen A-D Out (to the power of the exponent). Without a source the plasma is at full brightness and has no offset, as in game. With a source and its slider at 0 the plasma is invisible.
+  - `Intensity Source` and `Offset Source` list `0 = None, 1-4 = A-D Out`, as in the tag (they were shifted by one).
+  - `Offset Amount` is applied in world units (it was 100 times too small).
+
 ## [1.0.0] - 2026-11-08
 
 ### Added

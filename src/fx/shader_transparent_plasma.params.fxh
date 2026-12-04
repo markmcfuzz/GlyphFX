@@ -37,6 +37,10 @@
 // bitmap's depth: 1 = plain image, N = plate of N slices; 0 (default) =
 // guess from the image's shape (a plate is at least twice as wide as tall)
 // and count the slices from it.  Border Texels describe a plate's dividers.
+// A third layout, the volume atlas (Atlas Columns > 0), is a near-square grid
+// of the slices that the toolkit builds from the bitmap tag: a long one-row
+// plate loses detail along its length when the viewport's texture size limit
+// shrinks it, a square grid shrinks evenly.
 // These are GlyphFX viewport parameters, NOT shader tag data.
 // ----------------------------------------------------------------------------
 
@@ -309,6 +313,39 @@ float PrimaryNoiseBorderTexelsV
     float  UIMin = 0; float UIMax = 16; float UIStep = 0.5;
 > = 4.0;
 
+// Volume atlas (the toolkit builds it from the bitmap tag): the slices in a
+// grid of Atlas Columns columns, slice z at column z % columns, row
+// z / columns (row 0 at the top), each slice framed by a 1-texel gutter that
+// repeats its opposite edge.  Needs Slice Count.  0 columns = no atlas.
+// Slice Width/Height: the slice's size in texels, so the layout survives the
+// viewport resizing the texture; 0 = take it from the texture's size.
+int PrimaryNoiseAtlasColumns
+<
+    string UIName   = "Atlas Columns  (0 = No Atlas. GlyphFX-only, the toolkit sets it)";
+    string UIGroup  = "Primary Noise Map";
+    string UIWidget = "Spinner";
+    int    UIOrder = 28;
+    float  UIMin = 0; float UIMax = 256; float UIStep = 1;
+> = 0;
+
+int PrimaryNoiseSliceWidth
+<
+    string UIName   = "Atlas Slice Width  (Texels, 0 = From Texture)";
+    string UIGroup  = "Primary Noise Map";
+    string UIWidget = "Spinner";
+    int    UIOrder = 29;
+    float  UIMin = 0; float UIMax = 4096; float UIStep = 1;
+> = 0;
+
+int PrimaryNoiseSliceHeight
+<
+    string UIName   = "Atlas Slice Height  (Texels, 0 = From Texture)";
+    string UIGroup  = "Primary Noise Map";
+    string UIWidget = "Spinner";
+    int    UIOrder = 30;
+    float  UIMin = 0; float UIMax = 4096; float UIStep = 1;
+> = 0;
+
 // ----------------------------------------------------------------------------
 // Secondary Noise Map
 // ----------------------------------------------------------------------------
@@ -317,7 +354,7 @@ float SecondaryAnimationPeriod
     string UIName   = "Secondary Animation Period  (Seconds)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
-    int    UIOrder = 28;
+    int    UIOrder = 31;
     float  UIMin = 0; float UIMax = 1000000; float UIStep = 0.1;
 > = 1.0;
 
@@ -326,7 +363,7 @@ float SecondaryAnimationDirectionI
     string UIName   = "Secondary Animation Direction (i)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
-    int    UIOrder = 29;
+    int    UIOrder = 32;
     float  UIMin = -16; float UIMax = 16; float UIStep = 0.01;
 > = 0.0;
 
@@ -335,7 +372,7 @@ float SecondaryAnimationDirectionJ
     string UIName   = "Secondary Animation Direction (j)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
-    int    UIOrder = 30;
+    int    UIOrder = 33;
     float  UIMin = -16; float UIMax = 16; float UIStep = 0.01;
 > = 0.0;
 
@@ -344,7 +381,7 @@ float SecondaryAnimationDirectionK
     string UIName   = "Secondary Animation Direction (k)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
-    int    UIOrder = 31;
+    int    UIOrder = 34;
     float  UIMin = -16; float UIMax = 16; float UIStep = 0.01;
 > = 0.0;
 
@@ -353,7 +390,7 @@ float SecondaryNoiseMapScale
     string UIName   = "Secondary Noise Map Scale  (Repeats per World Unit)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
-    int    UIOrder = 32;
+    int    UIOrder = 35;
     float  UIMin = 0; float UIMax = 200; float UIStep = 0.1;
 > = 0.0;
 
@@ -364,7 +401,7 @@ bool EnableSecondaryNoiseMap
 <
     string UIName  = "Enable Secondary Noise Map";
     string UIGroup = "Secondary Noise Map";
-    int    UIOrder = 33;
+    int    UIOrder = 36;
 > = true;
 
 Texture2D SecondaryNoiseMapTexture
@@ -372,7 +409,7 @@ Texture2D SecondaryNoiseMapTexture
     string UIName       = "Secondary Noise Map  (plate or single image, see header comment)";
     string UIGroup      = "Secondary Noise Map";
     string ResourceType = "2D";
-    int    UIOrder = 34;
+    int    UIOrder = 37;
 >;
 
 int SecondaryNoiseSliceCount
@@ -380,7 +417,7 @@ int SecondaryNoiseSliceCount
     string UIName   = "Slice Count  (bitmap depth: 1 = Single Image, N = Plate, 0 = Auto)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "Spinner";
-    int    UIOrder = 35;
+    int    UIOrder = 38;
     float  UIMin = 0; float UIMax = 256; float UIStep = 1;
 > = 0;
 
@@ -390,7 +427,7 @@ float SecondaryNoiseBorderTexelsH
     string UIName   = "Plate Border Texels - Horizontal  (GlyphFX-only, not tag data)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
-    int    UIOrder = 36;
+    int    UIOrder = 39;
     float  UIMin = 0; float UIMax = 16; float UIStep = 0.5;
 > = 3.0;
 
@@ -399,9 +436,42 @@ float SecondaryNoiseBorderTexelsV
     string UIName   = "Plate Border Texels - Vertical  (GlyphFX-only, not tag data)";
     string UIGroup  = "Secondary Noise Map";
     string UIWidget = "slider";
-    int    UIOrder = 37;
+    int    UIOrder = 40;
     float  UIMin = 0; float UIMax = 16; float UIStep = 0.5;
 > = 4.0;
+
+// Volume atlas (the toolkit builds it from the bitmap tag): the slices in a
+// grid of Atlas Columns columns, slice z at column z % columns, row
+// z / columns (row 0 at the top), each slice framed by a 1-texel gutter that
+// repeats its opposite edge.  Needs Slice Count.  0 columns = no atlas.
+// Slice Width/Height: the slice's size in texels, so the layout survives the
+// viewport resizing the texture; 0 = take it from the texture's size.
+int SecondaryNoiseAtlasColumns
+<
+    string UIName   = "Atlas Columns  (0 = No Atlas. GlyphFX-only, the toolkit sets it)";
+    string UIGroup  = "Secondary Noise Map";
+    string UIWidget = "Spinner";
+    int    UIOrder = 41;
+    float  UIMin = 0; float UIMax = 256; float UIStep = 1;
+> = 0;
+
+int SecondaryNoiseSliceWidth
+<
+    string UIName   = "Atlas Slice Width  (Texels, 0 = From Texture)";
+    string UIGroup  = "Secondary Noise Map";
+    string UIWidget = "Spinner";
+    int    UIOrder = 42;
+    float  UIMin = 0; float UIMax = 4096; float UIStep = 1;
+> = 0;
+
+int SecondaryNoiseSliceHeight
+<
+    string UIName   = "Atlas Slice Height  (Texels, 0 = From Texture)";
+    string UIGroup  = "Secondary Noise Map";
+    string UIWidget = "Spinner";
+    int    UIOrder = 43;
+    float  UIMin = 0; float UIMax = 4096; float UIStep = 1;
+> = 0;
 //#endif // SHOW_TAG_FIELDS
 
 // ----------------------------------------------------------------------------
@@ -419,7 +489,7 @@ int DebugMode
     string UIName   = "Debug Mode  [0=Normal 1=Noise A 2=Noise B 3=Plasma Mask 4=View Tint 5=Noise A Alpha 6=Noise B Alpha]";
     string UIGroup  = "Debug Parameters";
     string UIWidget = "Spinner";
-    int    UIOrder = 38;
+    int    UIOrder = 44;
     float  UIMin = 0; float UIMax = 6; float UIStep = 1;
 > = 0;
 
@@ -436,7 +506,7 @@ bool AnimationPreview
 <
     string UIName  = "Animation Preview";
     string UIGroup = "Animation Preview (Only for 3ds Max)";
-    int    UIOrder = 39;
+    int    UIOrder = 45;
 > = false;
 
 // Game time in seconds.  A plain animatable float: key it, or wire it to the
@@ -446,7 +516,7 @@ float AnimationTime
     string UIName   = "Animation Time  (Seconds)";
     string UIGroup  = "Animation Preview (Only for 3ds Max)";
     string UIWidget = "Spinner";
-    int    UIOrder = 40;
+    int    UIOrder = 46;
     float  UIMin = -1000000; float UIMax = 1000000; float UIStep = 0.01;
 > = 0.0;
 
@@ -460,7 +530,7 @@ float AnimationLoopLength
     string UIName   = "Animation Loop Length  (Seconds, 0 = Off)";
     string UIGroup  = "Animation Preview (Only for 3ds Max)";
     string UIWidget = "Spinner";
-    int    UIOrder = 41;
+    int    UIOrder = 47;
     float  UIMin = 0; float UIMax = 1000000; float UIStep = 0.01;
 > = 0.0;
 
@@ -471,7 +541,7 @@ float ObjectFunctionA
     string UIName   = "A Out  [0,1]  (preview of the object's function)";
     string UIGroup  = "Animation Preview (Only for 3ds Max)";
     string UIWidget = "slider";
-    int    UIOrder = 42;
+    int    UIOrder = 48;
     float  UIMin = 0; float UIMax = 1; float UIStep = 0.01;
 > = 0.0;
 
@@ -480,7 +550,7 @@ float ObjectFunctionB
     string UIName   = "B Out  [0,1]  (preview of the object's function)";
     string UIGroup  = "Animation Preview (Only for 3ds Max)";
     string UIWidget = "slider";
-    int    UIOrder = 43;
+    int    UIOrder = 49;
     float  UIMin = 0; float UIMax = 1; float UIStep = 0.01;
 > = 0.0;
 
@@ -489,7 +559,7 @@ float ObjectFunctionC
     string UIName   = "C Out  [0,1]  (preview of the object's function)";
     string UIGroup  = "Animation Preview (Only for 3ds Max)";
     string UIWidget = "slider";
-    int    UIOrder = 44;
+    int    UIOrder = 50;
     float  UIMin = 0; float UIMax = 1; float UIStep = 0.01;
 > = 0.0;
 
@@ -498,7 +568,7 @@ float ObjectFunctionD
     string UIName   = "D Out  [0,1]  (preview of the object's function)";
     string UIGroup  = "Animation Preview (Only for 3ds Max)";
     string UIWidget = "slider";
-    int    UIOrder = 45;
+    int    UIOrder = 51;
     float  UIMin = 0; float UIMax = 1; float UIStep = 0.01;
 > = 0.0;
 

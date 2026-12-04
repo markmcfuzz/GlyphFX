@@ -15,7 +15,12 @@
 //     shield noise.png: 32 slices of 32x32, 3px dividers before every slice
 //     and after the last, 4px top/bottom margin);
 //   - a plain image: a 3D texture of depth 1 (e.g. plasma_clouds_256_a), the
-//     whole image is the one slice.
+//     whole image is the one slice;
+//   - a volume atlas, built by the toolkit from the bitmap tag: the slices in
+//     a near-square grid, each framed by a 1-texel gutter that repeats its
+//     opposite edge.  The viewport's texture size limit shrinks a long
+//     one-row plate along its length only (the noise stretches); a square
+//     grid shrinks evenly.
 // Slice Count says which (the bitmap's depth: 1 = plain image, N = plate of
 // N slices).  At 0 the shader guesses from the shape: a plate of square
 // slices is at least twice as wide as it is tall, a plain noise image is not.
@@ -58,11 +63,16 @@ float4 SampleCellWrapped(Texture2D tex, SamplerState smpTap, float2 texSize,
 //                plus one after the last; with Slice Count 0, as many as fit
 //                (a slice's size is the plate's height minus both vertical
 //                margins).  Trilinear between the two nearest Z slices,
-//                wrapping from the last slice back to the first.
+//                wrapping from the last slice back to the first;
+//   atlas:       slice z in grid cell (z % atlasColumns, z / atlasColumns),
+//                inside a 1-texel wrap gutter; sliceWidth/Height (0 = from
+//                the texture's size) keep the layout right if the viewport
+//                resized it.  Trilinear between slices as for the plate.
 // If the texture size doesn't arrive (GetDimensions is not always reliable in
 // Max) the image is sampled whole.
 float4 SampleNoiseVolume(Texture2D tex, SamplerState smp, float3 uvw,
-                         int sliceCount, float borderH, float borderV)
+                         int sliceCount, float borderH, float borderV,
+                         int atlasColumns, int sliceWidth, int sliceHeight)
 {
     // Derivatives before any branch, for the plain image's mip selection.
     float2 dx = ddx(uvw.xy);
@@ -70,12 +80,43 @@ float4 SampleNoiseVolume(Texture2D tex, SamplerState smp, float3 uvw,
 
     float texW, texH;
     tex.GetDimensions(texW, texH);
-    bool plate = sliceCount > 1 || (sliceCount <= 0 && texW >= 2.0 * texH);
+    bool atlas = atlasColumns > 0 && sliceCount > 1;
+    bool plate = !atlas && (sliceCount > 1 || (sliceCount <= 0 && texW >= 2.0 * texH));
 
     float4 result;
-    [branch] if (texW <= 0.0 || texH <= 0.0 || !plate)
+    [branch] if (texW <= 0.0 || texH <= 0.0 || !(atlas || plate))
     {
         result = tex.SampleGrad(smp, uvw.xy, dx, dy);
+    }
+    else if (atlas)
+    {
+        // Grid cell in texture texels, and texture texels per atlas texel
+        // (1 unless the viewport resized the atlas).  The gutter makes the
+        // hardware's bilinear filter wrap at the slice's edges: a slice of
+        // w texels covers [1, 1 + w] in its cell, and uv 0 / 1 fall halfway
+        // into the gutter, which holds the opposite edge.
+        uint   cols  = (uint)atlasColumns;
+        uint   rows  = ((uint)sliceCount + cols - 1) / cols;
+        float2 cell  = float2(texW / cols, texH / rows);
+        float2 atlasCell = (sliceWidth > 0 && sliceHeight > 0)
+                         ? float2(sliceWidth, sliceHeight) + 2.0
+                         : cell;
+        float2 k       = cell / atlasCell;
+        float2 content = cell - 2.0 * k;
+        float2 texSize = float2(texW, texH);
+
+        float2 uv = frac(uvw.xy);
+
+        float zf  = frac(uvw.z) * sliceCount - 0.5;
+        int   z0i = (int)floor(zf);
+        float zt  = zf - z0i;
+        uint  z0  = z0i < 0 ? (uint)(sliceCount - 1) : (uint)z0i;
+        uint  z1  = z0 + 1 >= (uint)sliceCount ? 0 : z0 + 1;
+
+        float2 p0 = float2(z0 % cols, z0 / cols) * cell + k + uv * content;
+        float2 p1 = float2(z1 % cols, z1 / cols) * cell + k + uv * content;
+        result = lerp(tex.SampleLevel(smpClamp, p0 / texSize, 0),
+                      tex.SampleLevel(smpClamp, p1 / texSize, 0), zt);
     }
     else
     {
@@ -112,10 +153,12 @@ GxBlendOutput PS_Main(TP_PS_INPUT i)
     // EnablePrimaryNoiseMap/EnableSecondaryNoiseMap simulate an unassigned
     // texture (0.5/0.5/0.5/0.5 is neutral for the +-0.5 threshold math below).
     float4 t0 = EnablePrimaryNoiseMap
-        ? SampleNoiseVolume(PrimaryNoiseMapTexture, smpWrap, i.T0, PrimaryNoiseSliceCount, PrimaryNoiseBorderTexelsH, PrimaryNoiseBorderTexelsV)
+        ? SampleNoiseVolume(PrimaryNoiseMapTexture, smpWrap, i.T0, PrimaryNoiseSliceCount, PrimaryNoiseBorderTexelsH, PrimaryNoiseBorderTexelsV,
+                            PrimaryNoiseAtlasColumns, PrimaryNoiseSliceWidth, PrimaryNoiseSliceHeight)
         : float4(0.5, 0.5, 0.5, 0.5);
     float4 t1 = EnableSecondaryNoiseMap
-        ? SampleNoiseVolume(SecondaryNoiseMapTexture, smpWrap, i.T1, SecondaryNoiseSliceCount, SecondaryNoiseBorderTexelsH, SecondaryNoiseBorderTexelsV)
+        ? SampleNoiseVolume(SecondaryNoiseMapTexture, smpWrap, i.T1, SecondaryNoiseSliceCount, SecondaryNoiseBorderTexelsH, SecondaryNoiseBorderTexelsV,
+                            SecondaryNoiseAtlasColumns, SecondaryNoiseSliceWidth, SecondaryNoiseSliceHeight)
         : float4(0.5, 0.5, 0.5, 0.5);
 
     // ------------------------------------------------------------------------
